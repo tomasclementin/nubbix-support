@@ -1,0 +1,15 @@
+{
+  "_meta": {
+    "unidad": "USD por millón de tokens",
+    "nota": "Estimación. Precios de OpenRouter consultados el 27/11/2026; pueden variar según el proveedor al que OpenRouter enrute y cambiar con el tiempo. Verificar en la página de cada modelo en openrouter.ai.",
+    "claude-haiku-5.5": "Tarifa para prompts de hasta 100k tokens (por encima, la tarifa sube)."
+  },
+  "openai/gpt-oss-20b": {
+    "prompt_per_million": 0.03,
+    "completion_per_million": 0.14
+  },
+  "anthropic/claude-haiku-5.5": {
+    "prompt_per_million": 0.1,
+    "completion_per_million": 0.5
+  }
+}
