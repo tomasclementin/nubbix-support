@@ -10,6 +10,7 @@ DEFAULT_ORDER = "openai,anthropic"
 DEFAULT_TIMEOUT_S = 30.0
 DEFAULT_METRICS_PATH = "data/metrics.jsonl"
 DEFAULT_PRICING_PATH = "data/pricing.json"
+DEFAULT_MAX_RETRIES = 2
 
 
 class ConfigError(ValueError):
@@ -25,6 +26,7 @@ class Settings:
     models: dict[str, str]
     metrics_path: Path
     pricing_path: Path
+    structured_max_retries: int = DEFAULT_MAX_RETRIES
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
@@ -55,6 +57,13 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     except ValueError as exc:
         raise ConfigError("LLM_TIMEOUT_S debe ser un número.") from exc
 
+    try:
+        max_retries = int(env.get("STRUCTURED_MAX_RETRIES", DEFAULT_MAX_RETRIES))
+    except ValueError as exc:
+        raise ConfigError("STRUCTURED_MAX_RETRIES debe ser un entero.") from exc
+    if max_retries < 0:
+        raise ConfigError("STRUCTURED_MAX_RETRIES no puede ser negativo.")
+
     return Settings(
         api_key=api_key,
         base_url=env.get("OPENROUTER_BASE_URL", DEFAULT_BASE_URL).strip(),
@@ -63,4 +72,5 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         models=models,
         metrics_path=Path(env.get("METRICS_PATH", DEFAULT_METRICS_PATH)),
         pricing_path=Path(env.get("PRICING_PATH", DEFAULT_PRICING_PATH)),
+        structured_max_retries=max_retries,
     )
