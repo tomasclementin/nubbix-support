@@ -12,7 +12,7 @@ Servicio de triage de soporte de nivel 1 para **Nubbix**, un SaaS de gestión pa
 | Registro de métricas (`data/metrics.jsonl`) | Hecho |
 | Salida estructurada (Pydantic) y reintento | Hecho |
 | CLI | Hecho |
-| Prompts versionados en YAML | Pendiente |
+| Prompts versionados en YAML (v1 zero-shot, v2 few-shot) | Hecho |
 | Dataset y suite de evals | Pendiente |
 | Guardrails de entrada y salida | Pendiente |
 | Seguridad adversarial (bonus) | Pendiente |
@@ -64,6 +64,7 @@ Todo se lee de variables de entorno (`.env.example` las documenta).
 | `OPENROUTER_BASE_URL` | No | `https://openrouter.ai/api/v1` | URL base de la API. |
 | `LLM_TIMEOUT_S` | No | `30` | Timeout por llamada, en segundos. |
 | `STRUCTURED_MAX_RETRIES` | No | `2` | Reintentos si el modelo no respeta el contrato JSON (hasta 3 llamadas por consulta). |
+| `PROMPT_PATH` | No | `prompts/v1_zero_shot.yaml` | Prompt a usar (archivo YAML de `prompts/`). |
 | `METRICS_PATH` | No | `data/metrics.jsonl` | Archivo de métricas. |
 | `PRICING_PATH` | No | `data/pricing.json` | Tabla de precios para estimar el costo. |
 
@@ -77,16 +78,17 @@ Salida (stdout, JSON validado):
 
 ```json
 {
-  "answer": "Lo siento por el inconveniente. Por favor, revisa tu bandeja de spam o correo no deseado; la factura suele enviarse a la dirección de correo registrada en tu cuenta. Si no la encuentras, verifica que la dirección de correo esté correcta en la sección de configuración de tu cuenta y, si todo está correcto, podemos reenviarte la factura de inmediato.",
-  "confidence": 0.9,
+  "answer": "¿Podrías confirmarme el correo asociado a tu cuenta y el número de factura que esperas recibir?",
+  "confidence": 0.8,
   "category": "billing",
   "actions": [
-    "Verificar la dirección de correo electrónico en la configuración de la cuenta",
-    "Reenviar la factura al correo proporcionado",
-    "Escalar al equipo de facturación si el problema persiste"
+    "Solicitar al cliente el correo y número de factura",
+    "Verificar en el sistema si la factura fue generada y enviada"
   ]
 }
 ```
+
+Para usar otra versión de prompt, definí `PROMPT_PATH` en el `.env` (por ejemplo, `prompts/v2_few_shot.yaml`).
 
 Los avisos (por ejemplo, un fallback entre proveedores) salen por stderr, así que stdout contiene solo el JSON y otro sistema puede consumirlo directamente. Si la configuración falla, los proveedores no responden o el modelo no respeta el contrato tras todos los reintentos, la CLI imprime `Error: ...` por stderr y termina con código de salida `1` (`0` si todo salió bien).
 
@@ -122,7 +124,8 @@ nubbix-support/
 ├── evals/
 │   └── .gitkeep                 # (pendiente) dataset y runner de evals
 ├── prompts/
-│   └── .gitkeep                 # (pendiente) prompts versionados en YAML
+│   ├── v1_zero_shot.yaml        # prompt v1: zero-shot
+│   └── v2_few_shot.yaml         # prompt v2: few-shot
 └── src/
     ├── __init__.py
     ├── main.py                  # CLI
@@ -147,6 +150,7 @@ nubbix-support/
     │   └── models.py            # RequestMetrics
     └── triage/                  # salida estructurada
         ├── __init__.py
+        ├── prompts.py           # carga y validación de los prompts YAML
         ├── schema.py            # TriageResult (Pydantic)
         ├── service.py           # TriageService: validación + reintento
         └── errors.py            # InvalidOutputError
@@ -166,7 +170,7 @@ Modelos actuales: `openai/gpt-oss-20b` (primario) y `anthropic/claude-haiku-5.5`
 
 ## Salida estructurada y reintento
 
-`TriageService` valida cada respuesta con Pydantic. Si no es un JSON válido o no cumple el contrato, reintenta enviando al modelo su respuesta anterior y el error de validación (repetir el mismo prompt con temperatura 0 devolvería casi seguro lo mismo). Antes de validar se quitan las vallas ` ```json `, un caso frecuente. Tras `STRUCTURED_MAX_RETRIES` reintentos fallidos se lanza `InvalidOutputError`.
+`TriageService` valida cada respuesta con Pydantic. Si no es un JSON válido o no cumple el contrato, reintenta enviando al modelo su respuesta anterior y el error de validación (repetir el mismo prompt con temperatura 0 devolvería casi seguro lo mismo). Antes de validar se quitan las vallas ` ```json `, un caso frecuente. Tras `STRUCTURED_MAX_RETRIES` reintentos fallidos se lanza `InvalidOutputError`. El texto del mensaje de reintento vive en el YAML del prompt, no en el código.
 
 Parámetros de la llamada: `temperature = 0.0` (clasificación lo más determinista posible y comparable entre evals) y `max_tokens = 1000` (margen para el JSON y para los tokens de razonamiento del modelo).
 
@@ -195,7 +199,20 @@ El archivo no guarda el texto de las consultas ni de las respuestas.
 
 ## Context engineering
 
-> Pendiente: técnica elegida, versiones de prompt comparadas, qué se probó y por qué se eligió la versión final.
+Los prompts viven en `prompts/*.yaml`, un archivo por versión, fuera del código. Cada archivo define `name`, `technique`, `description`, `system`, `examples` (opcional) y `retry` (mensaje de reintento). `src/triage/prompts.py` los carga y valida con Pydantic: si el YAML está mal formado, un ejemplo no cumple el contrato o al mensaje de reintento le falta la marca `{error}`, la CLI falla al iniciar con un mensaje claro.
+
+| Versión | Técnica | Qué incluye |
+|---|---|---|
+| `v1_zero_shot` | zero-shot | Instrucciones, esquema JSON, definición de categorías y reglas; sin ejemplos. |
+| `v2_few_shot` | few-shot | Lo mismo que v1 y cinco ejemplos (uno por categoría y uno ambiguo). |
+
+Las dos versiones comparten exactamente el mismo `system`: lo único que cambia es la presencia de ejemplos, así que cualquier diferencia medida se puede atribuir a ellos. Se descartó chain-of-thought porque el contrato no tiene un campo para el razonamiento y el modelo primario ya razona internamente.
+
+**Iteración.** El primer prompt (provisorio, sin reglas) hacía que el modelo inventara detalles de Nubbix, por ejemplo una "sección de configuración de tu cuenta", con `confidence` 0,9. Se agregaron reglas al `system`: no inventar políticas, plazos ni funciones; pedir datos al cliente si falta información; y rangos de `confidence` según la información disponible.
+
+La versión activa se elige con `PROMPT_PATH`. Hoy el default es `v1_zero_shot`; se actualizará según los resultados de los evals.
+
+> Pendiente: resultados de los evals por versión y justificación de la versión elegida.
 
 ## Evals
 
@@ -218,6 +235,7 @@ Resumen; el detalle está en [`docs/decisiones.md`](docs/decisiones.md).
 - **Fallback en el router**, separado del reintento por salida inválida, que vive en `TriageService`.
 - **Una línea de métricas por llamada al modelo**, en JSONL y sin base de datos.
 - **Salida validada con Pydantic**; categorías alineadas con la consigna.
+- **Prompts versionados en YAML**, con v1 y v2 idénticas salvo por los ejemplos, para poder comparar con evals.
 - **Credenciales solo por variable de entorno** y dependencias con versión fija en `requirements.txt`.
 
 ## Limitaciones

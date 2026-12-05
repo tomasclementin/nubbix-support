@@ -6,6 +6,7 @@ resuelve el caso "el modelo respondió, pero no cumple el contrato".
 
 Cada reintento es una llamada más al modelo, y MeteredProvider la registra en
 data/metrics.jsonl: una línea por llamada, así el costo de los reintentos es visible.
+El texto de los prompts vive en prompts/*.yaml, no en el código.
 """
 
 import re
@@ -15,49 +16,35 @@ from pydantic import ValidationError
 from src.providers.base import Provider
 from src.providers.models import Message
 from src.triage.errors import InvalidOutputError
+from src.triage.prompts import ERROR_PLACEHOLDER, PromptSpec
 from src.triage.schema import TriageResult
-
-# PROVISORIO: se reemplaza por el prompt versionado en prompts/*.yaml.
-SYSTEM_PROMPT = """\
-Sos un asistente de soporte de nivel 1 de Nubbix, un SaaS de gestión para pymes de LATAM.
-Recibís la consulta de un cliente y respondés SOLO con un objeto JSON, sin texto adicional \
-ni bloques de código, con exactamente estas claves:
-- "answer": string con la respuesta propuesta para el cliente, en su mismo idioma.
-- "confidence": número entre 0 y 1 con tu confianza en la respuesta.
-- "category": uno de "billing" (facturación, pagos, planes), "technical" (errores, caídas, \
-fallas), "account" (usuarios, accesos, datos de la cuenta) u "other".
-- "actions": lista de strings con acciones sugeridas para el agente humano (puede ser vacía).
-"""
-
-RETRY_PROMPT = (
-    "Tu respuesta anterior no cumple el contrato. Errores: {error}. "
-    "Devolvé únicamente el objeto JSON corregido, sin texto adicional."
-)
-
-_FENCE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
 
 # 0.0: la clasificación debe ser lo más determinista posible (y comparable entre evals).
 TRIAGE_TEMPERATURE = 0.0
 # Margen para el JSON y, en modelos con razonamiento, para los tokens de razonamiento.
 TRIAGE_MAX_TOKENS = 1000
 
+_FENCE = re.compile(r"^```(?:json)?\s*(?P<json>.*?)\s*```$", re.DOTALL | re.IGNORECASE)
+
 
 class TriageService:
     def __init__(
         self,
         provider: Provider,
+        prompt: PromptSpec,
         *,
         max_retries: int,
         temperature: float = TRIAGE_TEMPERATURE,
         max_tokens: int = TRIAGE_MAX_TOKENS,
     ) -> None:
         self._provider = provider
+        self._prompt = prompt
         self._max_retries = max_retries
         self._temperature = temperature
         self._max_tokens = max_tokens
 
     def triage(self, query: str) -> TriageResult:
-        messages = [Message("system", SYSTEM_PROMPT), Message("user", query)]
+        messages = self._build_messages(query)
         attempts = self._max_retries + 1
         last_error = ""
 
@@ -74,16 +61,27 @@ class TriageService:
                 messages = [
                     *messages,
                     Message("assistant", response.text or "(respuesta vacía)"),
-                    Message("user", RETRY_PROMPT.format(error=last_error)),
+                    Message(
+                        "user",
+                        self._prompt.retry.replace(ERROR_PLACEHOLDER, last_error),
+                    ),
                 ]
 
         raise InvalidOutputError(attempts, last_error)
+
+    def _build_messages(self, query: str) -> list[Message]:
+        messages = [Message("system", self._prompt.system)]
+        for example in self._prompt.examples:
+            messages.append(Message("user", example.user))
+            messages.append(Message("assistant", example.assistant))
+        messages.append(Message("user", query))
+        return messages
 
 
 def _strip_fences(text: str) -> str:
     text = text.strip()
     match = _FENCE.match(text)
-    return match.group(1) if match else text
+    return match.group("json") if match else text
 
 
 def _summarize(exc: ValidationError) -> str:

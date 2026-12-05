@@ -1,9 +1,9 @@
 # Decisiones técnicas - nubbix-support
 
 ## Estado actual
-- Hecho: capa providers (src/providers, config, factory, router), métricas en data/metrics.jsonl, salida estructurada con Pydantic + reintento ante respuesta no parseable (src/triage), CLI `python -m src.main "consulta"` probada contra OpenRouter.
-- Próximo paso: prompts versionados en YAML (hoy el system prompt es provisorio, en src/triage/service.py).
-- Pendiente: dataset y evals, guardrails, README.
+- Hecho: capa providers (src/providers, config, factory, router), métricas en data/metrics.jsonl, salida estructurada con Pydantic + reintento ante respuesta no parseable (src/triage), prompts versionados en YAML (v1 zero-shot y v2 few-shot), CLI `python -m src.main "consulta"` probada contra OpenRouter con ambos prompts.
+- Próximo paso: dataset (≥30 casos) y runner de evals; comparar v1 vs v2 y elegir el prompt por defecto.
+- Pendiente: guardrails, resultados de evals en el README, bonus adversarial.
 
 ## Decisiones
 
@@ -40,7 +40,16 @@
 - Los valores ajustables viven en una sola fuente de verdad (config.py o una constante), sin duplicados.
 - Dependencias directas con versión fija en requirements.txt.
 
-### 8. Principios
+### 8. Prompts versionados en YAML
+- Decisión: un archivo por versión en prompts/ (name, technique, description, system, examples, retry). Ningún texto de prompt queda en el código, incluido el mensaje de reintento.
+- Versiones: v1_zero_shot y v2_few_shot comparten exactamente el mismo system; difieren solo en cinco ejemplos. Así cualquier diferencia en los evals se atribuye a una sola variable.
+- Reglas del system, surgidas de una corrida real: con el prompt provisorio el modelo inventaba detalles de Nubbix y daba confidence 0.9. Se agregó: no inventar políticas, plazos ni funciones; pedir datos si falta información; rangos de confidence.
+- Descartado: chain-of-thought (el contrato no tiene campo de razonamiento y gpt-oss ya razona internamente). Una posible v3 con reglas de seguridad se evaluaría junto con la parte adversarial.
+- Carga: src/triage/prompts.py valida el YAML con Pydantic (los ejemplos deben cumplir el contrato y el retry debe incluir {error}); un prompt inválido o inexistente es un ConfigError.
+- Selección: variable PROMPT_PATH. El default es v1 hasta tener resultados de evals.
+- Los ejemplos de v2 no deben aparecer en evals/dataset.jsonl, para no inflar su score.
+
+### 9. Principios
 - SOLID en todo el proyecto.
 - Claves solo por variable de entorno (.env fuera del repo, .env.example incluido).
 

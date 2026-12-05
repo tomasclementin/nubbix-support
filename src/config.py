@@ -11,6 +11,7 @@ DEFAULT_TIMEOUT_S = 30.0
 DEFAULT_METRICS_PATH = "data/metrics.jsonl"
 DEFAULT_PRICING_PATH = "data/pricing.json"
 DEFAULT_MAX_RETRIES = 2
+DEFAULT_PROMPT_PATH = "prompts/v1_zero_shot.yaml"
 
 
 class ConfigError(ValueError):
@@ -27,6 +28,7 @@ class Settings:
     metrics_path: Path
     pricing_path: Path
     structured_max_retries: int = DEFAULT_MAX_RETRIES
+    prompt_path: Path = Path(DEFAULT_PROMPT_PATH)
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
@@ -73,4 +75,5 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         metrics_path=Path(env.get("METRICS_PATH", DEFAULT_METRICS_PATH)),
         pricing_path=Path(env.get("PRICING_PATH", DEFAULT_PRICING_PATH)),
         structured_max_retries=max_retries,
+        prompt_path=Path(env.get("PROMPT_PATH", DEFAULT_PROMPT_PATH)),
     )
