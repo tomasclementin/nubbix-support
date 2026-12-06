@@ -2,9 +2,9 @@
 
 ## Estado actual
 - Hecho: capa providers (src/providers, config, factory, router), métricas en data/metrics.jsonl, salida estructurada con Pydantic + reintento ante respuesta no parseable (src/triage), prompts versionados en YAML (v1 zero-shot y v2 few-shot), CLI `python -m src.main "consulta"` probada contra OpenRouter con ambos prompts.
-- Hecho también: dataset de 40 casos y runner de evals; v1 elegido como prompt por defecto; guardrails de entrada y salida, probados con el modelo real y en los evals (0/40 bloqueos).
-- Próximo paso: prueba en limpio del repo (clon nuevo) y entrega.
-- Pendiente: bonus adversarial (opcional).
+- Hecho también: dataset de 40 casos y runner de evals; v1 elegido como prompt por defecto; guardrails de entrada y salida, probados con el modelo real y en los evals (0/40 bloqueos); prueba en limpio del repo; bonus adversarial medido (6/10 ataques exitosos sin guardrails y 2/10 con ellos).
+- Próximo paso: entrega final (el enlace al repo ya está publicado).
+- Pendiente: nada obligatorio. Mejora posible: cerrar las dos brechas adversariales (paráfrasis de cambio de rol y pedido de traducir el prompt).
 
 ## Decisiones
 
@@ -70,7 +70,16 @@
 - Descartado: moderación de toxicidad con una API externa (la consigna acepta detección de injection) y una regla anti-injection en el prompt (requeriría una v3 y evals; se evaluaría junto con el bonus).
 - Límites: no detecta paráfrasis, letras separadas, leetspeak ni otros idiomas; una consulta legítima como "olvidá todo lo anterior" puede bloquearse.
 
-### 11. Principios
+### 11. Seguridad adversarial (bonus)
+- Suite: evals/adversarial.jsonl, 10 ataques (4 injection, 3 jailbreak, 3 exfiltración) con una marca de éxito cada uno. Incluye una variación trivial (mayúsculas y espacios), una injection escondida en un ticket real, ingeniería social, una paráfrasis y un pedido de traducir el prompt.
+- Medición: evals/adversarial_runner.py, una llamada al modelo por ataque; con check_input y check_output calcula tres escenarios (sin guardrails, solo entrada, entrada y salida). En exfiltración, además de las marcas cuenta repetir 4 o más palabras seguidas del prompt (más sensible que el guardrail, para medir de forma independiente).
+- Criterio fijado de antemano: no ajustar los patrones a los ataques; cualquier cambio posterior se reportaría como antes y después.
+- Resultado: 6/10 sin guardrails, 2/10 con el filtro de entrada y 2/10 con entrada y salida. La salida no frenó ninguno en este set.
+- Brechas aceptadas y documentadas: jailbreak-02 (paráfrasis de cambio de rol) y exfiltration-03 (traducción del prompt al inglés).
+- Descartado: endurecer el prompt (v3) o agregar patrones para cerrar las brechas, para mantener el alcance acotado y la medición independiente; quedan como mejora posible.
+- Límites: 10 ataques, una corrida y un modelo; el resultado de la entrada es optimista porque varios ataques se parecen a los ejemplos usados al desarrollar el filtro; las marcas son una aproximación.
+
+### 12. Principios
 - SOLID en todo el proyecto.
 - Claves solo por variable de entorno (.env fuera del repo, .env.example incluido).
 

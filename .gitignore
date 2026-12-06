@@ -5,3 +5,4 @@ __pycache__/
 data/metrics.dev.jsonl
 .DS_Store
 evals/results.md
+evals/adversarial_results.md
