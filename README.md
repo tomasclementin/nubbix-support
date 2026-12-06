@@ -13,7 +13,7 @@ Servicio de triage de soporte de nivel 1 para **Nubbix**, un SaaS de gestión pa
 | Salida estructurada (Pydantic) y reintento | Hecho |
 | CLI | Hecho |
 | Prompts versionados en YAML (v1 zero-shot, v2 few-shot) | Hecho |
-| Dataset y suite de evals | Pendiente |
+| Dataset y suite de evals | Hecho |
 | Guardrails de entrada y salida | Pendiente |
 | Seguridad adversarial (bonus) | Pendiente |
 
@@ -122,7 +122,9 @@ nubbix-support/
 ├── docs/
 │   └── decisiones.md            # detalle de las decisiones técnicas
 ├── evals/
-│   └── .gitkeep                 # (pendiente) dataset y runner de evals
+│   ├── __init__.py
+│   ├── dataset.jsonl            # 40 casos etiquetados (10 por categoría)
+│   └── runner.py                # runner de evals: score global y por categoría
 ├── prompts/
 │   ├── v1_zero_shot.yaml        # prompt v1: zero-shot
 │   └── v2_few_shot.yaml         # prompt v2: few-shot
@@ -210,13 +212,57 @@ Las dos versiones comparten exactamente el mismo `system`: lo único que cambia 
 
 **Iteración.** El primer prompt (provisorio, sin reglas) hacía que el modelo inventara detalles de Nubbix, por ejemplo una "sección de configuración de tu cuenta", con `confidence` 0,9. Se agregaron reglas al `system`: no inventar políticas, plazos ni funciones; pedir datos al cliente si falta información; y rangos de `confidence` según la información disponible.
 
-La versión activa se elige con `PROMPT_PATH`. Hoy el default es `v1_zero_shot`; se actualizará según los resultados de los evals.
+La versión activa se elige con `PROMPT_PATH`.
 
-> Pendiente: resultados de los evals por versión y justificación de la versión elegida.
+**Versión elegida: `v1_zero_shot`** (es el default). El criterio se fijó antes de correr los evals: gana la versión con mayor score global y, si empatan o difieren en un solo caso, la más barata. Resultados (detalle en [Evals](#evals)):
+
+- v1 acertó los 40 casos y v2 acertó 39 (97,5 %); en los dos casos las 40 salidas fueron válidas.
+- v1 es además más barata (~15 % menos de costo por consulta) y más rápida (~25 % menos de latencia), porque no carga los cinco ejemplos: v2 envía 2,25 veces más tokens de prompt.
+- La diferencia de un caso no es estadísticamente significativa, y el dataset no alcanza para decir que few-shot es peor. Lo que muestran los evals es que, para este problema y este modelo, los ejemplos no mejoran el resultado y sí aumentan el costo; por eso se queda la versión más simple.
 
 ## Evals
 
-> Pendiente: descripción del dataset, cómo correr `evals/runner.py` y tabla de resultados (score global y por categoría) por versión de prompt.
+Los evals sirven para comparar las versiones de prompt con datos y no con intuición.
+
+**Dataset** (`evals/dataset.jsonl`): 40 consultas, 10 por categoría, una por línea:
+
+```json
+{"id": "billing-01", "query": "Me llegó la factura de este mes con un monto mayor al de mi plan", "category": "billing"}
+```
+
+Cada categoría tiene casos claros y casos difíciles (tono informal, errores de tipeo, consultas que podrían encajar en dos categorías). Para los ambiguos, la etiqueta es la categoría de lo principal que pide el cliente: por ejemplo, "quiero cambiar el correo al que llegan las facturas" es `account` porque modifica datos de la cuenta. El dataset se redactó con ayuda de IA (Claude). Ninguna consulta repite los ejemplos de `v2_few_shot`, para no inflar su score.
+
+**Runner** (`evals/runner.py`): un script simple, sin framework de testing.
+
+```bash
+python -m evals.runner                              # todos los prompts de prompts/
+python -m evals.runner prompts/v1_zero_shot.yaml    # uno solo
+```
+
+Mide el accuracy de `category` (global y por categoría; una salida inválida cuenta como error), el porcentaje de salidas válidas y los promedios por consulta de tokens, latencia y costo, con los reintentos incluidos. No escribe en `data/metrics.jsonl`. Si el proveedor falla, la corrida se corta: una falla de infraestructura no es un resultado del modelo.
+
+**Resultados.** Modelo `openai/gpt-oss-20b`, `temperature = 0.0`, una corrida por versión y sin avisos de fallback a otro proveedor.
+
+| Prompt | Score global | Salida válida | Tokens prompt (prom.) | Tokens completion (prom.) | Latencia s (prom.) | Costo USD (prom.) |
+|---|---|---|---|---|---|---|
+| v1_zero_shot | 100,0 % (40/40) | 40/40 | 499 | 353 | 4,31 | 0,000064 |
+| v2_few_shot | 97,5 % (39/40) | 40/40 | 1123 | 297 | 5,76 | 0,000075 |
+
+| Categoría | v1_zero_shot | v2_few_shot |
+|---|---|---|
+| billing | 100,0 % (10/10) | 100,0 % (10/10) |
+| technical | 100,0 % (10/10) | 100,0 % (10/10) |
+| account | 100,0 % (10/10) | 90,0 % (9/10) |
+| other | 100,0 % (10/10) | 100,0 % (10/10) |
+
+El único caso fallado es `account-08` en v2 ("Quiero cambiar el correo al que llegan las facturas"): esperada `account`, predicha `billing`. Es justamente uno de los casos ambiguos, y la etiqueta responde a una regla de etiquetado, por lo que `billing` también es una lectura razonable.
+
+**Limitaciones de esta evaluación**
+
+- **El dataset es chico y resultó fácil.** v1 llegó al 100 %, así que no distingue bien entre versiones: un caso de diferencia no es concluyente.
+- **Una sola corrida por versión.** Con `temperature = 0.0` y un solo modelo, no se midió la variabilidad entre corridas.
+- **Solo evalúa la clasificación.** No mide la calidad de `answer` ni de `actions`, que requeriría un juez LLM o revisión manual.
+- **Riesgo de sobreajuste.** Los prompts se ajustaron antes de correr este dataset, pero no a partir de sus resultados.
 
 ## Guardrails de seguridad
 
@@ -236,6 +282,8 @@ Resumen; el detalle está en [`docs/decisiones.md`](docs/decisiones.md).
 - **Una línea de métricas por llamada al modelo**, en JSONL y sin base de datos.
 - **Salida validada con Pydantic**; categorías alineadas con la consigna.
 - **Prompts versionados en YAML**, con v1 y v2 idénticas salvo por los ejemplos, para poder comparar con evals.
+- **Prompt elegido: `v1_zero_shot`**, por mayor score, menor costo y menor latencia en los evals.
+- **Evals con un script simple**: accuracy de `category` global y por categoría, sin escribir en `data/metrics.jsonl`.
 - **Credenciales solo por variable de entorno** y dependencias con versión fija en `requirements.txt`.
 
 ## Limitaciones

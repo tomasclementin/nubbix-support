@@ -2,8 +2,9 @@
 
 ## Estado actual
 - Hecho: capa providers (src/providers, config, factory, router), métricas en data/metrics.jsonl, salida estructurada con Pydantic + reintento ante respuesta no parseable (src/triage), prompts versionados en YAML (v1 zero-shot y v2 few-shot), CLI `python -m src.main "consulta"` probada contra OpenRouter con ambos prompts.
-- Próximo paso: dataset (≥30 casos) y runner de evals; comparar v1 vs v2 y elegir el prompt por defecto.
-- Pendiente: guardrails, resultados de evals en el README, bonus adversarial.
+- Hecho también: dataset de 40 casos y runner de evals; v1 elegido como prompt por defecto.
+- Próximo paso: guardrails de entrada y salida.
+- Pendiente: sección de limitaciones del README, bonus adversarial.
 
 ## Decisiones
 
@@ -46,10 +47,19 @@
 - Reglas del system, surgidas de una corrida real: con el prompt provisorio el modelo inventaba detalles de Nubbix y daba confidence 0.9. Se agregó: no inventar políticas, plazos ni funciones; pedir datos si falta información; rangos de confidence.
 - Descartado: chain-of-thought (el contrato no tiene campo de razonamiento y gpt-oss ya razona internamente). Una posible v3 con reglas de seguridad se evaluaría junto con la parte adversarial.
 - Carga: src/triage/prompts.py valida el YAML con Pydantic (los ejemplos deben cumplir el contrato y el retry debe incluir {error}); un prompt inválido o inexistente es un ConfigError.
-- Selección: variable PROMPT_PATH. El default es v1 hasta tener resultados de evals.
+- Selección: variable PROMPT_PATH. El default es v1_zero_shot, elegido con los evals (decisión 9).
 - Los ejemplos de v2 no deben aparecer en evals/dataset.jsonl, para no inflar su score.
 
-### 9. Principios
+### 9. Evals y elección del prompt
+- Dataset: evals/dataset.jsonl, 40 casos (10 por categoría) con {id, query, category}; incluye casos claros y difíciles. Etiquetado de ambiguos: gana la categoría de lo principal que pide el cliente. Redactado con ayuda de IA; sin consultas repetidas de los ejemplos de v2.
+- Métrica: accuracy de category, global y por categoría; una salida inválida cuenta como error. Además, salidas válidas y promedios por consulta de tokens, latencia y costo (los reintentos cuentan).
+- Runner: script simple (python -m evals.runner), sin framework de testing. Mide con un wrapper sobre el router y no escribe en data/metrics.jsonl. Si el proveedor falla o falta el precio de un modelo, corta la corrida: no es un resultado del modelo y contarlo falsearía la comparación.
+- Criterio fijado antes de correr: gana la versión de mayor score global; si empatan o difieren en un caso, la más barata.
+- Resultado: v1 acertó 40/40 y v2 39/40 (falló account-08, un caso ambiguo); v1 además costó ~15 % menos y tuvo ~25 % menos de latencia. Se elige v1_zero_shot.
+- Límites asumidos: dataset chico y fácil (no distingue bien entre versiones), una corrida por versión y evaluación solo de la categoría.
+- Descartado: juez LLM para evaluar answer y actions (excede lo que pide la consigna).
+
+### 10. Principios
 - SOLID en todo el proyecto.
 - Claves solo por variable de entorno (.env fuera del repo, .env.example incluido).
 

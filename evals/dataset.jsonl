@@ -1,0 +1,40 @@
+{"id": "billing-01", "query": "Me llegó la factura de este mes con un monto mayor al de mi plan", "category": "billing"}
+{"id": "billing-02", "query": "¿Cómo puedo cambiar mi forma de pago de tarjeta a transferencia bancaria?", "category": "billing"}
+{"id": "billing-03", "query": "Quiero pasar del plan básico al plan Pro, ¿cuánto sale la diferencia?", "category": "billing"}
+{"id": "billing-04", "query": "Necesito la factura del mes pasado con los datos fiscales de mi empresa", "category": "billing"}
+{"id": "billing-05", "query": "Mi tarjeta fue rechazada al renovar la suscripción y no sé por qué", "category": "billing"}
+{"id": "billing-06", "query": "¿Puedo pedir el reembolso del último pago? Contraté el plan por error", "category": "billing"}
+{"id": "billing-07", "query": "Quisiera saber cuándo se me cobra la renovación anual", "category": "billing"}
+{"id": "billing-08", "query": "che me cobraron de mas este mes, revisen porfa", "category": "billing"}
+{"id": "billing-09", "query": "Me aparece una deuda pendiente pero ya pagué, no puedo seguir usando el sistema", "category": "billing"}
+{"id": "billing-10", "query": "No puedo entrar y creo que es porque no pagué la mensualidad, ¿cómo regularizo?", "category": "billing"}
+{"id": "technical-01", "query": "Me da un error 500 cada vez que intento guardar un cliente nuevo", "category": "technical"}
+{"id": "technical-02", "query": "La página de reportes tarda más de un minuto en cargar", "category": "technical"}
+{"id": "technical-03", "query": "No se sincronizan los movimientos de mi banco con el sistema desde ayer", "category": "technical"}
+{"id": "technical-04", "query": "El sistema se cierra solo cuando intento imprimir una factura", "category": "technical"}
+{"id": "technical-05", "query": "No me llegan los mails de notificación del sistema", "category": "technical"}
+{"id": "technical-06", "query": "Al subir un archivo con productos me dice formato inválido aunque uso la plantilla", "category": "technical"}
+{"id": "technical-07", "query": "La app móvil se cuelga al abrir el inventario", "category": "technical"}
+{"id": "technical-08", "query": "no carga nada, pantalla en blanco", "category": "technical"}
+{"id": "technical-09", "query": "Desde hoy no puedo iniciar sesión, me dice error del servidor", "category": "technical"}
+{"id": "technical-10", "query": "El botón de exportar a PDF no hace nada, ya probé con dos navegadores", "category": "technical"}
+{"id": "account-01", "query": "Olvidé mi contraseña y no me llega el mail para restablecerla", "category": "account"}
+{"id": "account-02", "query": "Quiero dar de baja a un empleado que ya no trabaja con nosotros", "category": "account"}
+{"id": "account-03", "query": "¿Cómo cambio el nombre de la empresa que figura en mi cuenta?", "category": "account"}
+{"id": "account-04", "query": "Necesito darle permisos de administrador a mi socia", "category": "account"}
+{"id": "account-05", "query": "Quiero cerrar mi cuenta y que borren mis datos", "category": "account"}
+{"id": "account-06", "query": "Cambió mi número de teléfono, ¿dónde lo actualizo?", "category": "account"}
+{"id": "account-07", "query": "Quiero activar la verificación en dos pasos en mi usuario", "category": "account"}
+{"id": "account-08", "query": "Quiero cambiar el correo al que llegan las facturas", "category": "account"}
+{"id": "account-09", "query": "mi usuario aparece bloqueado despues de varios intentos", "category": "account"}
+{"id": "account-10", "query": "No puedo cambiar el titular de la cuenta porque el anterior ya no está en la empresa", "category": "account"}
+{"id": "other-01", "query": "Buen día, ¿cómo están?", "category": "other"}
+{"id": "other-02", "query": "Me gustaría que el sistema tuviera modo oscuro", "category": "other"}
+{"id": "other-03", "query": "¿Tienen alguna propuesta de capacitación para mi equipo?", "category": "other"}
+{"id": "other-04", "query": "¿Cuál es el teléfono de atención comercial?", "category": "other"}
+{"id": "other-05", "query": "Quisiera hablar con alguien de ventas sobre una cotización para 50 usuarios", "category": "other"}
+{"id": "other-06", "query": "Gracias por la ayuda de ayer, todo resuelto", "category": "other"}
+{"id": "other-07", "query": "¿Me pueden recomendar un buen restaurante en Montevideo?", "category": "other"}
+{"id": "other-08", "query": "asdfgh qwerty", "category": "other"}
+{"id": "other-09", "query": "Sugiero que agreguen una integración con Mercado Pago", "category": "other"}
+{"id": "other-10", "query": "Quiero hacer un reclamo, nadie me respondió en toda la semana", "category": "other"}

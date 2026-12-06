@@ -4,3 +4,4 @@ __pycache__/
 .env
 data/metrics.dev.jsonl
 .DS_Store
+evals/results.md
