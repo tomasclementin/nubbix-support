@@ -2,5 +2,5 @@
 __pycache__/
 *.pyc
 .env
-data/metrics.jsonl
+data/metrics.dev.jsonl
 .DS_Store
