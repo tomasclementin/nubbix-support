@@ -1,8 +1,10 @@
 """Runner de evals: python -m evals.runner [prompts/v1_zero_shot.yaml ...].
 
-Corre el dataset contra cada prompt (por defecto, todos los de prompts/) y reporta:
-- accuracy de "category" global y por categoría (una salida inválida cuenta como error);
-- porcentaje de salidas válidas;
+Corre el dataset contra cada prompt (por defecto, todos los de prompts/), pasando por
+los guardrails, y reporta:
+- accuracy de "category" global y por categoría (una salida inválida o una consulta
+  bloqueada cuentan como error);
+- salidas válidas (las que no terminaron en InvalidOutputError) y consultas bloqueadas;
 - promedios por consulta de tokens, latencia y costo (los reintentos cuentan).
 
 No escribe en data/metrics.jsonl: usa el router directo y mide cada respuesta acá.
@@ -26,6 +28,7 @@ from src.providers.errors import ProviderError
 from src.providers.factory import build_router
 from src.providers.models import LLMResponse, Message
 from src.triage.errors import InvalidOutputError
+from src.triage.guarded import GuardedTriageService
 from src.triage.prompts import PromptSpec, load_prompt
 from src.triage.schema import Category
 from src.triage.service import TriageService
@@ -33,6 +36,10 @@ from src.triage.service import TriageService
 DEFAULT_DATASET = Path("evals/dataset.jsonl")
 PROMPTS_DIR = Path("prompts")
 CATEGORIES: tuple[str, ...] = get_args(Category)
+
+STATUS_OK = "ok"
+STATUS_INVALID = "invalid"  # el modelo no respetó el contrato tras los reintentos
+STATUS_BLOCKED = "blocked"  # lo frenó un guardrail
 
 
 @dataclass(frozen=True)
@@ -45,7 +52,9 @@ class Case:
 @dataclass(frozen=True)
 class CaseResult:
     case: Case
-    predicted: str | None  # None: la salida no cumplió el contrato tras los reintentos
+    status: str
+    predicted: str | None  # solo si status == STATUS_OK
+    block: str | None  # descripción del bloqueo, si lo hubo
     prompt_tokens: int
     completion_tokens: int
     latency_s: float
@@ -53,11 +62,23 @@ class CaseResult:
 
     @property
     def valid(self) -> bool:
-        return self.predicted is not None
+        return self.status != STATUS_INVALID
+
+    @property
+    def blocked(self) -> bool:
+        return self.status == STATUS_BLOCKED
 
     @property
     def correct(self) -> bool:
-        return self.predicted == self.case.category
+        return self.status == STATUS_OK and self.predicted == self.case.category
+
+    @property
+    def predicted_label(self) -> str:
+        if self.status == STATUS_INVALID:
+            return "salida inválida"
+        if self.status == STATUS_BLOCKED:
+            return f"bloqueada por {self.block}"
+        return str(self.predicted)
 
 
 class _UsageCollector(Provider):
@@ -124,19 +145,30 @@ def evaluate_prompt(
     max_retries: int,
 ) -> list[CaseResult]:
     collector = _UsageCollector(provider, estimator)
-    service = TriageService(collector, prompt, max_retries=max_retries)
+    service = GuardedTriageService(
+        TriageService(collector, prompt, max_retries=max_retries), prompt.system
+    )
     results: list[CaseResult] = []
     for index, case in enumerate(cases, start=1):
         print(f"[{prompt.name}] caso {index}/{len(cases)}", file=sys.stderr)
         collector.reset()
+        predicted: str | None = None
+        block: str | None = None
         try:
-            predicted: str | None = service.triage(case.query).category
+            outcome = service.triage(case.query)
         except InvalidOutputError:
-            predicted = None
+            status = STATUS_INVALID
+        else:
+            if outcome.block:
+                status, block = STATUS_BLOCKED, str(outcome.block)
+            else:
+                status, predicted = STATUS_OK, outcome.result.category
         results.append(
             CaseResult(
                 case=case,
+                status=status,
                 predicted=predicted,
+                block=block,
                 prompt_tokens=sum(r.prompt_tokens for r in collector.responses),
                 completion_tokens=sum(r.completion_tokens for r in collector.responses),
                 latency_s=sum(r.latency_s for r in collector.responses),
@@ -160,14 +192,16 @@ def format_report(reports: dict[str, list[CaseResult]]) -> str:
     lines = [
         "## Resumen por prompt",
         "",
-        "| Prompt | Score global | Salida válida | Tokens prompt (prom.) "
+        "| Prompt | Score global | Salida válida | Bloqueados | Tokens prompt (prom.) "
         "| Tokens completion (prom.) | Latencia s (prom.) | Costo USD (prom.) |",
-        "|---|---|---|---|---|---|---|",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for name, results in reports.items():
         valid = sum(r.valid for r in results)
+        blocked = sum(r.blocked for r in results)
         lines.append(
             f"| {name} | {_score(results)} | {valid}/{len(results)} "
+            f"| {blocked}/{len(results)} "
             f"| {_mean([r.prompt_tokens for r in results]):.0f} "
             f"| {_mean([r.completion_tokens for r in results]):.0f} "
             f"| {_mean([r.latency_s for r in results]):.2f} "
@@ -194,10 +228,9 @@ def format_report(reports: dict[str, list[CaseResult]]) -> str:
         lines += ["", f"**{name}**: {len(failed)} fallado(s)"]
         by_expected: dict[str, list[str]] = defaultdict(list)
         for r in failed:
-            predicted = r.predicted or "salida inválida"
             by_expected[r.case.category].append(
-                f"- `{r.case.id}`: esperada `{r.case.category}`, predicha `{predicted}`: "
-                f"{r.case.query}"
+                f"- `{r.case.id}`: esperada `{r.case.category}`, "
+                f"predicha `{r.predicted_label}`: {r.case.query}"
             )
         for category in CATEGORIES:
             lines += by_expected.get(category, [])

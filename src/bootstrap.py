@@ -6,6 +6,7 @@ from src.metrics.metered_provider import MeteredProvider
 from src.metrics.pricing import PricingTable
 from src.providers.base import Provider
 from src.providers.factory import build_router
+from src.triage.guarded import GuardedTriageService
 from src.triage.prompts import load_prompt
 from src.triage.service import TriageService
 
@@ -19,10 +20,10 @@ def build_provider(settings: Settings | None = None) -> Provider:
     )
 
 
-def build_triage_service(settings: Settings | None = None) -> TriageService:
+def build_triage_service(settings: Settings | None = None) -> GuardedTriageService:
     settings = settings or load_settings()
-    return TriageService(
-        build_provider(settings),
-        load_prompt(settings.prompt_path),
-        max_retries=settings.structured_max_retries,
+    prompt = load_prompt(settings.prompt_path)
+    service = TriageService(
+        build_provider(settings), prompt, max_retries=settings.structured_max_retries
     )
+    return GuardedTriageService(service, prompt.system)

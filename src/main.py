@@ -21,12 +21,18 @@ def main(argv: list[str] | None = None) -> int:
 
     load_dotenv()
     try:
-        result = build_triage_service().triage(args.query)
+        outcome = build_triage_service().triage(args.query)
     except (ConfigError, ProviderError, InvalidOutputError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
-    print(result.model_dump_json(indent=2))
+    if outcome.block:
+        # Solo el motivo: nunca se repite el texto de la consulta bloqueada.
+        print(
+            f"Aviso: consulta bloqueada por {outcome.block}; se devolvió una respuesta segura.",
+            file=sys.stderr,
+        )
+    print(outcome.result.model_dump_json(indent=2))
     return 0
 
 

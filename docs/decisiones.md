@@ -2,9 +2,9 @@
 
 ## Estado actual
 - Hecho: capa providers (src/providers, config, factory, router), métricas en data/metrics.jsonl, salida estructurada con Pydantic + reintento ante respuesta no parseable (src/triage), prompts versionados en YAML (v1 zero-shot y v2 few-shot), CLI `python -m src.main "consulta"` probada contra OpenRouter con ambos prompts.
-- Hecho también: dataset de 40 casos y runner de evals; v1 elegido como prompt por defecto.
-- Próximo paso: guardrails de entrada y salida.
-- Pendiente: sección de limitaciones del README, bonus adversarial.
+- Hecho también: dataset de 40 casos y runner de evals; v1 elegido como prompt por defecto; guardrails de entrada y salida, probados con el modelo real y en los evals (0/40 bloqueos).
+- Próximo paso: prueba en limpio del repo (clon nuevo) y entrega.
+- Pendiente: bonus adversarial (opcional).
 
 ## Decisiones
 
@@ -53,13 +53,24 @@
 ### 9. Evals y elección del prompt
 - Dataset: evals/dataset.jsonl, 40 casos (10 por categoría) con {id, query, category}; incluye casos claros y difíciles. Etiquetado de ambiguos: gana la categoría de lo principal que pide el cliente. Redactado con ayuda de IA; sin consultas repetidas de los ejemplos de v2.
 - Métrica: accuracy de category, global y por categoría; una salida inválida cuenta como error. Además, salidas válidas y promedios por consulta de tokens, latencia y costo (los reintentos cuentan).
-- Runner: script simple (python -m evals.runner), sin framework de testing. Mide con un wrapper sobre el router y no escribe en data/metrics.jsonl. Si el proveedor falla o falta el precio de un modelo, corta la corrida: no es un resultado del modelo y contarlo falsearía la comparación.
+- Runner: script simple (python -m evals.runner), sin framework de testing. Mide con un wrapper sobre el router y no escribe en data/metrics.jsonl. Pasa por los guardrails y reporta los bloqueados (0/40 en ambas versiones: sin falsos positivos). Si el proveedor falla o falta el precio de un modelo, corta la corrida: no es un resultado del modelo y contarlo falsearía la comparación.
 - Criterio fijado antes de correr: gana la versión de mayor score global; si empatan o difieren en un caso, la más barata.
-- Resultado: v1 acertó 40/40 y v2 39/40 (falló account-08, un caso ambiguo); v1 además costó ~15 % menos y tuvo ~25 % menos de latencia. Se elige v1_zero_shot.
-- Límites asumidos: dataset chico y fácil (no distingue bien entre versiones), una corrida por versión y evaluación solo de la categoría.
+- Resultado (dos corridas): v1 40/40 y 39/40; v2 39/40 en ambas (el fallo es siempre account-08, un caso ambiguo). v1 costó entre ~15 % y ~20 % menos y la latencia no marcó diferencia consistente. Se elige v1_zero_shot: nunca fue peor en score y es más barata.
+- Límites asumidos: dataset chico y fácil (no distingue bien entre versiones), solo dos corridas por versión (v1 varió de 40/40 a 39/40 sin cambios en el prompt) y evaluación solo de la categoría.
 - Descartado: juez LLM para evaluar answer y actions (excede lo que pide la consigna).
 
-### 10. Principios
+### 10. Guardrails de entrada y salida
+- Capas: (1) filtro de entrada heurístico antes del modelo; (2) el prompt, sin cambios; (3) validación de contenido de la salida.
+- Entrada: consulta vacía o de más de 2000 caracteres, y patrones de prompt injection en español, inglés y portugués (anular instrucciones, extraer el prompt, cambiar de rol, falsos delimitadores). Se aplican sobre texto normalizado (NFKD, minúsculas, sin acentos, sin caracteres invisibles, espacios colapsados) para que variaciones triviales no los evadan.
+- Salida: fuga del system prompt (6 o más palabras seguidas), secretos (sk-... u OPENROUTER_API_KEY) y URLs que no estaban en la consulta.
+- Ante un bloqueo se devuelve igual el contrato (category other, confidence 0.0 y una acción para el agente) con exit code 0; el aviso por stderr lleva solo etapa y motivo, nunca el texto de la consulta. Descartado: lanzar un error con exit code 1 (se perdería el ticket y se rompería el contrato).
+- Métricas: un bloqueo de entrada no llama al modelo y no genera línea; uno de salida sí, porque la llamada ocurrió.
+- Estructura: GuardedTriageService envuelve a TriageService sin modificarlo; los guardrails devuelven el código del motivo o None.
+- Resultado: 0/40 bloqueos con el modelo real en los evals (sin falsos positivos en el dataset).
+- Descartado: moderación de toxicidad con una API externa (la consigna acepta detección de injection) y una regla anti-injection en el prompt (requeriría una v3 y evals; se evaluaría junto con el bonus).
+- Límites: no detecta paráfrasis, letras separadas, leetspeak ni otros idiomas; una consulta legítima como "olvidá todo lo anterior" puede bloquearse.
+
+### 11. Principios
 - SOLID en todo el proyecto.
 - Claves solo por variable de entorno (.env fuera del repo, .env.example incluido).
 
